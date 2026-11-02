@@ -433,7 +433,7 @@ mid-table above. Its faithfulness columns were `null`, and the
   dependency.
 - **Test-driven development** — the backend was built test-first per module
   (`backend/tests/`, 26 test files / 120 passing tests mirroring `app/`'s
-  structure); see `docs/PLAN.md` for the TDD task breakdown this was built
+  structure); the TDD task breakdown this was built
   from.
 - **Containerization & Docker** — a from-scratch `backend/Dockerfile` tuned
   for a memory/disk-constrained free host (CPU-only torch pinned before
@@ -446,7 +446,6 @@ mid-table above. Its faithfulness columns were `null`, and the
 
 ```
 Multimodal-RAG/
-├── docs/PLAN.md              # the full implementation plan (thesis, phases, constraints)
 ├── DEPLOY.md                 # Google Cloud Run + Vercel deploy runbook
 ├── BENCHMARK.md              # how to generate real eval numbers
 ├── backend/
@@ -477,7 +476,7 @@ Multimodal-RAG/
 Backend: `pytest` from `backend/` — **120 passing tests** across 26 files
 under `backend/tests/` covering ingestion, multi-file sessions, indexing,
 retrieval, verification, table math, provider routing, and the eval runner
-itself, TDD'd module-by-module per `docs/PLAN.md`. Some tests download small
+itself, TDD'd module-by-module. Some tests download small
 models on first run (see `BENCHMARK.md`'s cache-path note). Frontend:
 `npm test` runs the Node-native test runner over `lib/**/*.test.mts`
 (bbox-scaling math for the citation overlay).
@@ -501,7 +500,7 @@ models on first run (see `BENCHMARK.md`'s cache-path note). Frontend:
   column"-style questions, not arbitrary table reasoning.
 - No persistent vector DB or multi-replica scaling — intentionally out of
   scope for a free-tier, scale-to-zero Cloud Run deployment (see Global
-  Constraints in `docs/PLAN.md`).
+  Constraints are documented beside the code they govern).
 
 ## License
 
