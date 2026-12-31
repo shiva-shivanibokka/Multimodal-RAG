@@ -18,7 +18,10 @@ not depend on anyone reading anything:
 | `skills/check-a-published-number/SKILL.md` | re-derive before quoting | every number in `RESULTS.md` has a command |
 | `agents/can-this-check-fail.md` | a reviewer that tries to make a guard go red | a guard only run against good input is a line in a test file |
 
-A JetBrains IDE is used for the sibling `inline-fim` plugin, not for this repo.
+The sibling `inline-fim` plugin targets JetBrains IDEs, but it is written in
+VS Code too: the only JetBrains IDE involved there is the sandbox IntelliJ that
+`./gradlew runIde` downloads and launches to exercise the plugin. No JetBrains
+IDE is used as an editor, on that repo or this one.
 **Copilot is not used here.** It is named only because the question comes up;
 padding a tool list is its own kind of unreproducible claim.
 
