@@ -172,7 +172,9 @@ Plausible causes have not been tested:
 - hedging or meta sentences ("Based on the passages…");
 - NLI-style entailment being stricter than RAGTruth's "unsupported" definition.
 
-### 2.4 Code-level findings (reproduced, not fixed): `results/repro_findings.json`
+### 2.4 Code-level findings: `results/repro_findings.json`
+
+**F1 was fixed on 2026-12-31** (see the change log). F2 is reproduced and still not fixed. Every number in this document predates the F1 fix and is left as recorded.
 - **F1 (sentinel).** `answer.py` treats the reply as a refusal only if `text.strip() == "NOT_IN_DOCUMENTS"`. With a trailing period (`"NOT_IN_DOCUMENTS."`), lower case, or the sentinel inside a sentence, the reply is not treated as a refusal. It flows on to NLI as if it were an answer. This occurred once in 42 replies of an earlier, discarded partial llama3.2 run (see §4).
 - **F2 (table shortcut).** On a synthetic attendance table modelled on DocVQA doc 4751, `try_table_answer` answers "How many meetings has Y.C. Deveshwar attended?" with "The count of the No. of meetings attended column is 3." The true value is 2, yet the shortcut sets `supported=True, score=1.0` and skips NLI.
   - On the real corpus the shortcut fired for **0 of 189** questions, so it does not affect any number above.
@@ -250,7 +252,9 @@ How to read the table:
   - The gap is **17.0 points [2.8, 31.1]**: selective, but weakly so, consistent with §2.3.
 - "Containing the gold answer" is the lenient contains-match, not human-judged correctness.
 
-**F1 has real impact.** 31 of the 435 RAG replies were a sentinel variant that was not refused: 3 on answerable questions and 28 on OOD questions. Of these, 30 were exactly `"NOT_IN_DOCUMENTS."` (with a period) and 1 was `"Not_IN_DOCUMENTS."`.
+**F1 has real impact.** **32** of the 435 RAG replies were a sentinel variant that was not refused: **4** on answerable questions and 28 on OOD questions. Of these, 30 were exactly `"NOT_IN_DOCUMENTS."` (with a period), 1 was `"Not_IN_DOCUMENTS."` and 1 was `"NotINDOCUMENTS"`.
+
+> Corrected 2026-12-31, when F1 was fixed. This paragraph previously read 31 and 3 answerable. Recounting from `results/generation_llama3.2_latest_T0.7.jsonl` with the lenient pattern gives 32 served as answers, split 4 / 6 / 22 across answerable, trivial-OOD and hard-OOD. The reply the original count missed was `"NotINDOCUMENTS"` -- the one variant with no separator between the words, which is also the form that a strip-and-lowercase normalisation would still miss. Its own breakdown already disagreed with its total: 30 + 1 is 31, but three distinct variants were present.
 - `answer.py` does not treat these replies as refusals.
 - The NLI gate then scores the single claim as *entailed*, with P = 0.748 or 0.743.
 - So the reply is returned as a supported, cited answer.
@@ -343,7 +347,7 @@ Product code (`backend/`, `frontend/`) is **unchanged**. The README is unchanged
 
 ## 8. Proposed, not done (need the owner's decision)
 1. Gate threshold, `config.py` `retrieval_min_score = 0.25`: it is below every observed bge score. Consider gating on the reranker score instead, with a threshold tuned on held-out data, and calibrate per mode. CLIP scores sit on a different scale (0.22–0.38).
-2. Sentinel, `answer.py` (F1): normalise the reply (strip, strip trailing punctuation, compare case-insensitively) before comparing to `NOT_IN_DOCUMENTS`. This needs a failing test first, which `repro_findings.py` F1 provides.
+2. **Sentinel, `answer.py` (F1) -- APPLIED 2026-12-31.** Done more broadly than proposed here: the reply is matched against `not[\s_]*in[\s_]*documents`, case-insensitively, anywhere in the text, because `"NotINDOCUMENTS"` and `"The answer is NOT_IN_DOCUMENTS."` both occur and neither survives strip-and-lowercase. The match fails closed, which is argued at the code. Original proposal: normalise the reply (strip, strip trailing punctuation, compare case-insensitively) before comparing to `NOT_IN_DOCUMENTS`. This needs a failing test first, which `repro_findings.py` F1 provides.
 3. Table shortcut, `table_answer.py` (F2): do not map "how many …" to a column count when the question names a row entity. Alternatively, route the shortcut answer through NLI instead of hard-coding `score=1.0`.
 4. NLI gate: recalibrate the threshold, and handle the 512-token truncation by windowing evidence at the model's token limit rather than at 500 words.
 5. `run_eval.py`: report citation accuracy from the generated answer's citations, not `retrieved_pages[0]`, and add ANLS/EM.

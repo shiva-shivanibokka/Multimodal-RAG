@@ -8,6 +8,7 @@ API is never hit.
 from unittest.mock import MagicMock
 
 import pandas as pd
+import pytest
 
 from app.generate.answer import answer_question
 from app.ingest.loader import load_document
@@ -134,6 +135,110 @@ def test_refusal_when_model_says_not_in_documents(monkeypatch):
     assert resp.refused is True
     assert resp.answer == ""
     mock_generate.assert_called_once()
+
+
+# Every one of these is a real reply from the recorded generation run
+# (eval_sop/results/generation_llama3.2_latest_T0.7.jsonl). The prompt tells the
+# model to answer "exactly" with the sentinel; across 435 replies it did so 6
+# times and produced one of these variants 109 times. The old exact-equality
+# check let 32 of them through as answers, and the NLI gate then marked all 32
+# "supported" at P around 0.748 with a page citation -- a refusal served to the
+# reader as a verified answer.
+_SENTINEL_VARIANTS = [
+    "NOT_IN_DOCUMENTS",
+    "NOT_IN_DOCUMENTS.",
+    "NOT IN DOCUMENTS.",
+    "NOT IN_DOCUMENTS.",
+    "Not IN_DOCUMENTS.",
+    "Not_IN_DOCUMENTS.",
+    "Not in documents",
+    "NotINDOCUMENTS",
+    "NOT_IN_DOCUMENTS\n",
+    "The answer is NOT_IN_DOCUMENTS.",
+]
+
+
+@pytest.mark.parametrize("reply", _SENTINEL_VARIANTS)
+def test_every_sentinel_variant_is_a_refusal(monkeypatch, reply):
+    """A refusal the model punctuated differently is still a refusal."""
+    session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
+    monkeypatch.setattr(
+        "app.generate.answer.generate", MagicMock(return_value=reply)
+    )
+
+    resp = answer_question(_req(session_id, "What was the total revenue in Q3?"))
+
+    assert resp.refused is True, f"{reply!r} was served as an answer"
+    assert resp.answer == ""
+    assert not resp.citations, f"{reply!r} came back carrying citations"
+
+
+@pytest.mark.parametrize("reply", _SENTINEL_VARIANTS)
+def test_a_sentinel_variant_is_never_returned_as_a_supported_claim(
+    monkeypatch, reply
+):
+    """The harm was not the refusal being missed; it was what came next.
+
+    With verification on, the sentinel reached verify_claims as a one-sentence
+    claim and was entailed, so the reader got the token back looking checked.
+    """
+    session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
+    monkeypatch.setattr(
+        "app.generate.answer.generate", MagicMock(return_value=reply)
+    )
+
+    resp = answer_question(
+        _req(session_id, "What was the total revenue in Q3?", verified=True)
+    )
+
+    assert not (resp.claims or []), f"{reply!r} produced claims to verify"
+
+
+def test_a_real_answer_is_not_caught_by_the_sentinel_match(monkeypatch):
+    """The match fails closed, so pin the cost of that: it must not overreach.
+
+    Matching the token anywhere in the reply is deliberate, but an ordinary
+    answer must still get through -- otherwise the gate trades one silent
+    failure for another.
+    """
+    session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
+    monkeypatch.setattr(
+        "app.generate.answer.generate",
+        MagicMock(return_value="Total revenue in Q3 was $4.2 million."),
+    )
+
+    resp = answer_question(
+        _req(session_id, "What was the total revenue in Q3?", verified=False)
+    )
+
+    assert resp.refused is False
+    assert "4.2" in resp.answer
+
+
+def test_a_long_answer_using_the_phrase_in_english_is_not_refused(monkeypatch):
+    """The bound exists for this reply, and nothing else pins it.
+
+    Every sentinel reply in the recorded run is 14-17 characters. A long
+    answer that merely uses the words is a real answer, and the NLI gate --
+    not a string match -- is the right thing to judge it.
+    """
+    session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
+    long_answer = (
+        "Revenue for the third quarter was $4.2 million. The committee also "
+        "noted that the supporting schedules were not in documents submitted "
+        "with the original filing, so the figure is drawn from the restated "
+        "summary on page 4."
+    )
+    monkeypatch.setattr(
+        "app.generate.answer.generate", MagicMock(return_value=long_answer)
+    )
+
+    resp = answer_question(
+        _req(session_id, "What was the total revenue in Q3?", verified=False)
+    )
+
+    assert resp.refused is False
+    assert "4.2" in resp.answer
 
 
 # --- Task 3.4: mode routing + figure/page images to the VLM ---
