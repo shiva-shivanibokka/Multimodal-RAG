@@ -78,10 +78,10 @@
       "refusal_rate_ood_hard": 0.8333333333333334,
       "e2e_refusal_accuracy": 0.6275862068965518,
       "sentinel_variant_not_refused": {
-        "answerable": 1,
+        "answerable": 2,
         "ood": 3
       },
-      "e2e_refusal_accuracy_if_sentinel_normalized": 0.6413793103448275,
+      "e2e_refusal_accuracy_if_sentinel_normalized": 0.6344827586206897,
       "refusal_rate_ood_trivial_if_sentinel_normalized": 1.0,
       "refusal_rate_ood_hard_if_sentinel_normalized": 0.8666666666666667,
       "always_answer_baseline_acc": 0.7379310344827587,
@@ -191,8 +191,8 @@
       0.018101167526463968
     ],
     "e2e_refusal_accuracy_if_sentinel_normalized": [
-      0.6689655172413792,
-      0.020302898543282447
+      0.6666666666666666,
+      0.023443767878587513
     ],
     "refusal_rate_ood_trivial_if_sentinel_normalized": [
       1.0,
@@ -370,14 +370,14 @@
     },
     "firewall_off_strict": {
       "plain_acc": [
-        0.5816091954022988,
-        0.5172413793103449,
-        0.6459770114942529
+        0.6459770114942529,
+        0.5839080459770115,
+        0.7080459770114943
       ],
       "balanced_acc": [
-        0.5779226102639776,
-        0.5117722244343706,
-        0.6431365054078468
+        0.7007296278078373,
+        0.6521642918894518,
+        0.7483827071407978
       ],
       "answerable_acc": [
         0.5856697819314641,
@@ -385,9 +385,9 @@
         0.6635220125786163
       ],
       "ood_acc": [
-        0.5701754385964912,
-        0.46296296296296297,
-        0.6756756756756757
+        0.8157894736842105,
+        0.7575757575757576,
+        0.8725490196078431
       ]
     },
     "never_refuse_baseline_lenient": {
@@ -417,9 +417,11 @@
     },
     "sentinel_replies_not_refused": {
       "NOT_IN_DOCUMENTS.": 30,
+      "NotINDOCUMENTS": 1,
       "Not_IN_DOCUMENTS.": 1
     },
     "nli_score_of_sentinel_claims": [
+      0.516,
       0.743,
       0.748
     ]

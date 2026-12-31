@@ -8,10 +8,19 @@ description: Run the backend tests, the frontend tests, or a stage of the eval, 
 ## Backend
 
 ```bash
-cd backend && TRANSFORMERS_NO_TF=1 python -m pytest -q
+cd backend && USE_TF=0 python -m pytest -q \
+  --ignore=tests/test_run_eval.py \
+  --ignore=tests/test_startup_warm.py \
+  --ignore=tests/test_tables.py
 ```
 
-**`TRANSFORMERS_NO_TF=1` is not optional.** Without it, `transformers` imports
+Both parts matter. Without `USE_TF=0` nothing imports; without the three
+`--ignore` flags the suite runs **zero** tests, because those modules fail at
+collection and pytest aborts the session on a collection error rather than
+skipping the file. A bare `python -m pytest -q` does not produce the baseline
+below — it produces `3 errors during collection / Interrupted`.
+
+**`USE_TF=0` is not optional.** Without it, `transformers` imports
 TensorFlow on the way to `sentence_transformers`, which dies on a
 binary-incompatible numpy:
 
@@ -23,6 +32,15 @@ The traceback is forty lines deep and names h5py, keras and feature_column. It
 looks like a broken repo. It is a broken environment, and the flag steps around
 it.
 
+**The variable is `USE_TF`, not `TRANSFORMERS_NO_TF`.** This file said the
+latter until 2026-12-31. `transformers` never reads it, so the documented
+command hit the exact traceback this section promises to prevent. It was
+written down after a run that set both variables, without isolating which one
+mattered. Measured afterwards: `USE_TF=0` alone collects 35 tests,
+`TRANSFORMERS_NO_TF=1` alone collects none. When you record an environment fix,
+set one thing at a time and verify it alone — a fix you cannot attribute is a
+guess you will publish.
+
 If collection fails with `No module named 'tests.fixtures'`, check that
 `backend/tests/__init__.py` exists. Anaconda ships its own `tests` package in
 site-packages, and without that file it shadows this one.
@@ -33,7 +51,7 @@ Measured 2026-12-31 on a stock Anaconda environment:
 
 | | |
 |---|---|
-| pass | 116 |
+| pass | 124 |
 | fail | 19 |
 | cannot collect | `test_run_eval.py`, `test_startup_warm.py`, `test_tables.py` (need `img2table`) |
 
@@ -42,7 +60,8 @@ identically with and without your change. Twice now a failure read as "I broke
 it" and was the environment, so run the baseline:
 
 ```bash
-git stash && cd backend && TRANSFORMERS_NO_TF=1 python -m pytest -q; cd .. ; git stash pop
+git stash && cd backend && USE_TF=0 python -m pytest -q \
+  --ignore=tests/test_run_eval.py --ignore=tests/test_startup_warm.py --ignore=tests/test_tables.py; cd .. ; git stash pop
 ```
 
 Use `;` before the restore, not `&&` — with `&&`, a failing test run leaves
@@ -51,7 +70,7 @@ your work stashed.
 To skip the three uncollectable modules:
 
 ```bash
-cd backend && TRANSFORMERS_NO_TF=1 python -m pytest -q \
+cd backend && USE_TF=0 python -m pytest -q \
   --ignore=tests/test_run_eval.py \
   --ignore=tests/test_startup_warm.py \
   --ignore=tests/test_tables.py
@@ -84,7 +103,7 @@ fix, run it, watch it fail, restore, run it again:
 
 ```bash
 cp the_file.py /tmp/keep.py && git checkout -- the_file.py
-cd backend && TRANSFORMERS_NO_TF=1 python -m pytest tests/test_x.py -q
+cd backend && USE_TF=0 python -m pytest tests/test_x.py -q
 cd .. ; cp /tmp/keep.py the_file.py ; cmp -s /tmp/keep.py the_file.py && echo restored
 ```
 

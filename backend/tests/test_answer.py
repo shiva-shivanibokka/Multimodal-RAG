@@ -137,30 +137,47 @@ def test_refusal_when_model_says_not_in_documents(monkeypatch):
     mock_generate.assert_called_once()
 
 
-# Every one of these is a real reply from the recorded generation run
-# (eval_sop/results/generation_llama3.2_latest_T0.7.jsonl). The prompt tells the
-# model to answer "exactly" with the sentinel; across 435 replies it did so 6
-# times and produced one of these variants 109 times. The old exact-equality
-# check let 32 of them through as answers, and the NLI gate then marked all 32
-# "supported" at P around 0.748 with a page citation -- a refusal served to the
-# reader as a verified answer.
-_SENTINEL_VARIANTS = [
-    "NOT_IN_DOCUMENTS",
-    "NOT_IN_DOCUMENTS.",
-    "NOT IN DOCUMENTS.",
-    "NOT IN_DOCUMENTS.",
-    "Not IN_DOCUMENTS.",
-    "Not_IN_DOCUMENTS.",
-    "Not in documents",
-    "NotINDOCUMENTS",
-    "NOT_IN_DOCUMENTS\n",
+# The nine strings below are every distinct reply carrying the token in the
+# recorded generation run (eval_sop/results/generation_llama3.2_latest_T0.7.jsonl),
+# with their counts. The prompt tells the model to answer "exactly" with the
+# sentinel; across 435 replies it did so 6 times and produced a variant 109
+# times. Comparing with == served 32 of those variants to the reader as
+# answers, and the NLI gate then marked all 32 supported with a page citation.
+_REAL_SENTINEL_REPLIES = [
+    "NOT_IN_DOCUMENTS.",       # 66
+    "NOT IN DOCUMENTS.",       # 22
+    "NOT IN_DOCUMENTS.",       # 16
+    "NOT_IN_DOCUMENTS",        # 6, the form the prompt actually asked for
+    " NOT IN_DOCUMENTS.",      # 1, with a leading space
+    "Not IN_DOCUMENTS.",       # 1
+    "Not in documents",        # 1, the only one written as ordinary English
+    "NotINDOCUMENTS",          # 1, and the one the original count missed
+    "Not_IN_DOCUMENTS.",       # 1
+]
+
+# These are NOT from the run -- they are shapes the model plausibly produces
+# and the earlier version of this fix got wrong. The hedged ones are 81, 89
+# and 94 characters, and an earlier fix bounded the match at 80, so each was
+# served to the reader as a cited answer. RESULTS.md records hedging of
+# exactly this kind ("Based on the passages...") from this model.
+_PLAUSIBLE_SENTINEL_REPLIES = [
     "The answer is NOT_IN_DOCUMENTS.",
+    "NOT_IN_DOCUMENTS\n",
+    "NOT-IN-DOCUMENTS",
+    "The answer is not in documents provided to me, so I cannot say. "
+    "NOT_IN_DOCUMENTS.",
+    "I am sorry, but the provided documents do not contain this information. "
+    "NOT_IN_DOCUMENTS.",
+    "Based on the retrieved passages, I could not find an answer to your "
+    "question. NOT_IN_DOCUMENTS",
 ]
 
 
-@pytest.mark.parametrize("reply", _SENTINEL_VARIANTS)
+@pytest.mark.parametrize(
+    "reply", _REAL_SENTINEL_REPLIES + _PLAUSIBLE_SENTINEL_REPLIES
+)
 def test_every_sentinel_variant_is_a_refusal(monkeypatch, reply):
-    """A refusal the model punctuated differently is still a refusal."""
+    """A refusal the model punctuated or padded differently is still a refusal."""
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
     monkeypatch.setattr(
         "app.generate.answer.generate", MagicMock(return_value=reply)
@@ -173,7 +190,7 @@ def test_every_sentinel_variant_is_a_refusal(monkeypatch, reply):
     assert not resp.citations, f"{reply!r} came back carrying citations"
 
 
-@pytest.mark.parametrize("reply", _SENTINEL_VARIANTS)
+@pytest.mark.parametrize("reply", _REAL_SENTINEL_REPLIES)
 def test_a_sentinel_variant_is_never_returned_as_a_supported_claim(
     monkeypatch, reply
 ):
@@ -194,51 +211,54 @@ def test_a_sentinel_variant_is_never_returned_as_a_supported_claim(
     assert not (resp.claims or []), f"{reply!r} produced claims to verify"
 
 
-def test_a_real_answer_is_not_caught_by_the_sentinel_match(monkeypatch):
-    """The match fails closed, so pin the cost of that: it must not overreach.
+# Ordinary answers that use the same three words as English. Each is short, so
+# a length bound does not save them; each is a real answer to a real question
+# about a filing. Matching the phrase anywhere would refuse all four.
+_GENUINE_ANSWERS = [
+    "Total revenue in Q3 was $4.2 million.",
+    "The 2019 records were not in documents provided.",
+    "No. The schedules were not in documents filed in 2018.",
+    "Those appendices were not in documents submitted with the filing.",
+    "Revenue was $4.2M; the detail was not in documents.",
+]
 
-    Matching the token anywhere in the reply is deliberate, but an ordinary
-    answer must still get through -- otherwise the gate trades one silent
-    failure for another.
+
+@pytest.mark.parametrize("reply", _GENUINE_ANSWERS)
+def test_a_real_answer_is_not_caught_by_the_sentinel_match(monkeypatch, reply):
+    """Pin the cost of failing closed, so the gate cannot quietly overreach.
+
+    The phrase in lowercase prose is an answer. The token -- underscored,
+    run together, or shouted -- is a refusal. Only the second should refuse,
+    and nothing else in this file pins the difference.
     """
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
     monkeypatch.setattr(
-        "app.generate.answer.generate",
-        MagicMock(return_value="Total revenue in Q3 was $4.2 million."),
+        "app.generate.answer.generate", MagicMock(return_value=reply)
     )
 
     resp = answer_question(
         _req(session_id, "What was the total revenue in Q3?", verified=False)
     )
 
-    assert resp.refused is False
-    assert "4.2" in resp.answer
+    assert resp.refused is False, f"{reply!r} was wrongly refused"
+    assert resp.answer == reply
 
 
-def test_a_long_answer_using_the_phrase_in_english_is_not_refused(monkeypatch):
-    """The bound exists for this reply, and nothing else pins it.
+def test_the_whole_reply_in_plain_english_is_still_a_refusal(monkeypatch):
+    """"Not in documents" alone is the model refusing, however it is cased.
 
-    Every sentinel reply in the recorded run is 14-17 characters. A long
-    answer that merely uses the words is a real answer, and the NLI gate --
-    not a string match -- is the right thing to judge it.
+    It occurs once in the recorded run. It is the one case where the token and
+    the English phrase are written identically, and the whole-reply test is
+    what separates it from the answers above.
     """
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
-    long_answer = (
-        "Revenue for the third quarter was $4.2 million. The committee also "
-        "noted that the supporting schedules were not in documents submitted "
-        "with the original filing, so the figure is drawn from the restated "
-        "summary on page 4."
-    )
     monkeypatch.setattr(
-        "app.generate.answer.generate", MagicMock(return_value=long_answer)
+        "app.generate.answer.generate", MagicMock(return_value="Not in documents")
     )
 
-    resp = answer_question(
-        _req(session_id, "What was the total revenue in Q3?", verified=False)
-    )
+    resp = answer_question(_req(session_id, "What was the total revenue in Q3?"))
 
-    assert resp.refused is False
-    assert "4.2" in resp.answer
+    assert resp.refused is True
 
 
 # --- Task 3.4: mode routing + figure/page images to the VLM ---

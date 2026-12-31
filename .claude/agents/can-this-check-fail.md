@@ -15,16 +15,22 @@ Report to the main thread. You do not edit files.
 Three times here the thing that failed was a checker, and every time it failed
 by reporting clean:
 
-- `retrieval_min_score = 0.25` sits below the lowest score the system has ever
-  produced (0.4204 across 189 questions). The gate refuses nothing. Whatever
-  accuracy it reported was the class balance, and the README called it
-  "calibrated refusal".
+- `retrieval_min_score = 0.25` sits below the lowest score dense, hybrid and
+  caption-baseline retrieval have ever produced (0.4204 across 189 questions).
+  In those three modes the gate refuses nothing, whatever accuracy it reported
+  was the class balance, and the README called it "calibrated refusal". The
+  same constant is applied to CLIP scores in `cross_modal`, which run 0.221 to
+  0.377, where it fires on 46 of 189. One threshold, two scales, opposite
+  failures — which is why step 1 says to read EVERY column, not the first one
+  that confirms you.
 - `text.strip() == "NOT_IN_DOCUMENTS"` recognised 6 of the 115 replies that
   carried the token. The other 109 were variants, and 32 of those reached the
   reader as answers.
 - The NLI gate, which exists to catch unsupported answers, scored all 32 of
-  those as entailed at P around 0.748 and attached a page citation. It did not
-  miss them; it certified them.
+  those as entailed — 30 at P=0.748, one at 0.743, one at 0.516 — and attached
+  a page citation to each. It did not miss them; it certified them. The 0.516
+  clears a 0.5 threshold by 1.6%, so "confidently certified" is true of 31 of
+  them and nearly false of the last; say the spread, not the mode.
 
 A green check nobody can distinguish from a check that never ran is worse than
 no check, because the log says it happened.

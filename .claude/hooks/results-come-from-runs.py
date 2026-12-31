@@ -23,6 +23,22 @@ What it deliberately does NOT block:
   - RESULTS.md and README.md, which are prose about the results and are
     supposed to be written by hand -- with a recomputation behind each number,
     which this hook cannot check and does not pretend to.
+
+What it covers imperfectly: Bash. A shell command can write anywhere, and
+deciding whether an arbitrary command writes to a path is not something a
+regex settles. This matters more than it sounds, because some agent harnesses
+instruct the agent to prefer `sed`, `cat >` and heredocs over the Edit tool --
+so on those the unguarded path is the DEFAULT one, not an exotic one. What is
+checked is the shell's obvious file-mutating forms (redirection, sed -i, tee,
+cp, mv, rm and friends) aimed at a results path. What is deliberately NOT
+blocked is running a script that happens to name a results file as its input:
+`python 05_analyze_generation.py results/generation_....jsonl` both reads and
+writes results, and it is exactly what this hook wants to encourage.
+
+So this is a speed bump on the obvious routes, not a wall. A determined write
+through Bash still lands. The guarantee is the rule in CLAUDE.md plus review;
+the hook exists to make the wrong thing require a decision rather than a
+reflex, and to say out loud which one it is.
 """
 
 import json
@@ -35,7 +51,36 @@ import sys
 _RESULTS = re.compile(r"eval_sop[\\/]+results[\\/]+", re.IGNORECASE)
 
 
+#: Shell forms that change a file. Redirection is matched separately because it
+#: binds to the path rather than appearing as a command word.
+_SHELL_WRITERS = re.compile(
+    r"(?:^|[|&;]|\s)(?:sed\s+[^|;&]*-i|tee|cp|mv|rm|truncate|dd|install|shred"
+    r"|touch|chmod)\s",
+    re.IGNORECASE,
+)
+_REDIRECT_TO_RESULTS = re.compile(
+    r">>?\s*[\"\']?[^\s\"\'|;&]*eval_sop[\\/]+results[\\/]+", re.IGNORECASE
+)
+
+
+def _bash_writes_to_results(command: str) -> bool:
+    """Whether a shell command plausibly writes into eval_sop/results/.
+
+    Deliberately asymmetric: a redirection INTO a results path is taken as a
+    write on its own, while a mutating command word only counts when a results
+    path is somewhere in the same command. Running a script that names a
+    results file is not a write by this test -- that is the supported way to
+    change one.
+    """
+    if _REDIRECT_TO_RESULTS.search(command):
+        return True
+    return bool(_RESULTS.search(command)) and bool(_SHELL_WRITERS.search(command))
+
+
 def _target(tool_name: str, tool_input: dict) -> str:
+    if tool_name == "Bash":
+        command = tool_input.get("command") or ""
+        return "eval_sop/results/ (via shell)" if _bash_writes_to_results(command) else ""
     if tool_name == "NotebookEdit":
         return tool_input.get("notebook_path") or ""
     return tool_input.get("file_path") or ""
@@ -55,9 +100,14 @@ def main() -> int:
     if not path or not _RESULTS.search(os.path.normpath(path)):
         return 0
 
-    name = os.path.basename(path)
+    via_shell = path.endswith("(via shell)")
+    name = (
+        "that shell command writes under eval_sop/results/"
+        if via_shell
+        else f"{os.path.basename(path)} is under eval_sop/results/"
+    )
     print(
-        f"Blocked: {name} is under eval_sop/results/, which holds output.\n"
+        f"Blocked: {name}, which holds output.\n"
         f"\n"
         f"Whatever this file should say, it should say it because a script\n"
         f"wrote it. Editing it by hand makes the number an assertion wearing\n"
@@ -72,7 +122,12 @@ def main() -> int:
         f"recomputed from this file first.\n"
         f"\n"
         f"04_generation.py and 06_nli_ragtruth.py call a model and cost time\n"
-        f"or money. Do not re-run them to fix an unrelated field.",
+        f"or money. Do not re-run them to fix an unrelated field.\n"
+        f"\n"
+        f"If this command only READS a results file, or runs a script that\n"
+        f"writes one, rephrase it so the mutating word and the results path\n"
+        f"are not in the same command -- this check cannot tell them apart,\n"
+        f"and it is set to refuse rather than to guess.",
         file=sys.stderr,
     )
     return 2

@@ -15,6 +15,12 @@ import common  # noqa: F401
 from common import CACHE, DATA, RESULTS
 from stats import anls, bootstrap_ci, contains_match, exact_match
 
+# The SHIPPED predicate, not a copy of it. Both places below used to re-type it
+# as `"not_in_documents" in text.lower()`, which misses "NotINDOCUMENTS" -- the
+# one reply that made this script publish 31 where the data says 32. A probe
+# that reimplements what it measures cannot notice the thing it measures change.
+from app.generate.sentinel import is_refusal as _shipped_is_refusal
+
 
 def mean_std(xs):
     return float(np.mean(xs)), float(np.std(xs))
@@ -66,7 +72,11 @@ def main(path):
         # post-hoc (analysis only, product unchanged): replies that contain the sentinel but
         # were not refused because answer.py uses exact equality (finding F1)
         def _sent(r):
-            return bool(r.get("raw_llm_output")) and "not_in_documents" in r["raw_llm_output"].lower() and not r["refused"]
+            return (
+                bool(r.get("raw_llm_output"))
+                and _shipped_is_refusal(r["raw_llm_output"])
+                and not r["refused"]
+            )
         m["sentinel_variant_not_refused"] = {"answerable": sum(_sent(r) for r in ans), "ood": sum(_sent(r) for r in ood)}
         ref2 = lambda r: bool(r["refused"]) or _sent(r)
         m["e2e_refusal_accuracy_if_sentinel_normalized"] = (sum(1 for r in ans if not ref2(r)) + sum(1 for r in ood if ref2(r))) / n
@@ -156,7 +166,7 @@ def main(path):
 # Computed only from the existing generation JSONL; no LLM calls.
 # ---------------------------------------------------------------------------
 def _is_sentinel(text):
-    return bool(text) and "not_in_documents" in text.lower()
+    return bool(text) and _shipped_is_refusal(text)
 
 
 def _cluster_boot_ratio(num, den, groups_mask=None, n=10000, seed=0):

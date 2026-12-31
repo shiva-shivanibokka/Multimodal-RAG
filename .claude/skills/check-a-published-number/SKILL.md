@@ -11,12 +11,24 @@ not letting them.
 
 ## Why this exists
 
-A paragraph in `RESULTS.md` said 32 of 435 replies went unrefused — except it
-said **31**, and **3 answerable** where the data says **4**. Its own breakdown
-listed variants adding to 32 against its stated total of 31, so the document
-contradicted itself on one line. It stood for two months and was quoted onward.
-Nothing caught it because nothing recomputed it; every reader, including the
-author, took the sentence as the measurement.
+A paragraph in `RESULTS.md` said **31** of 435 replies went unrefused, and
+**3 answerable**, where the data says **32** and **4**. It stood for two months
+and was quoted onward.
+
+The useful part is that the sentence was **internally consistent**: it listed
+30 + 1 = 31 by variant and 3 + 28 = 31 by question type. Both splits summed to
+the stated total. No amount of proof-reading could have found the error, and
+nothing about the sentence looked soft. Only recomputing it from the JSONL
+could, and nothing did — every reader, the author included, took the sentence
+as the measurement.
+
+The cause was a second copy of the refusal test living in
+`05_analyze_generation.py`, which tested `"not_in_documents" in text.lower()`
+and so missed the single reply written `NotINDOCUMENTS`. The script that
+produced the number embodied the same bug the number was describing.
+
+So: a number can be wrong and self-consistent at the same time, which is why
+step 2 below is recompute-from-source and not read-it-carefully.
 
 The reply the count had missed was `"NotINDOCUMENTS"` — the one variant with
 no separator between the words. That is the shape of the thing: the case your
@@ -31,11 +43,14 @@ summary drops is the case your fix would also drop.
 2. **Recompute it from that file**, in a few lines, now. Read the records and
    count. Do not read another document that states the number.
 3. **Check the breakdown against the total.** The off-by-one above was visible
-   without any data at all: the parts did not sum to the whole. Add up every
-   split the sentence gives.
+   Add up every split the sentence gives. Note that this would NOT have caught
+   the error above — that one's splits summed correctly — so a passing sum is
+   not permission to skip the recomputation.
 4. **Check the denominator is the one you think.** `gate_scores.json` has 189
    records; the refusal analysis uses 145; the generation run has 756 records
-   across four arms, only 435 of which are the RAG arm. A number is wrong as
+   = 2 settings (`rag` 435, `closed_book` 321) x 3 seeds, so "the replies" is
+   435 and not 756, and a per-question figure divides by 145 or 189, not by
+   either. A number is wrong as
    often by the wrong denominator as by the wrong count.
 5. **Use the shipped code, not a copy of it.** `repro_findings.py` tested the
    sentinel rule by re-typing `c.strip() == a._NOT_IN_DOCUMENTS` instead of

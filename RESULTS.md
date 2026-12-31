@@ -174,8 +174,10 @@ Plausible causes have not been tested:
 
 ### 2.4 Code-level findings: `results/repro_findings.json`
 
-**F1 was fixed on 2026-12-31** (see the change log). F2 is reproduced and still not fixed. Every number in this document predates the F1 fix and is left as recorded.
-- **F1 (sentinel).** `answer.py` treats the reply as a refusal only if `text.strip() == "NOT_IN_DOCUMENTS"`. With a trailing period (`"NOT_IN_DOCUMENTS."`), lower case, or the sentinel inside a sentence, the reply is not treated as a refusal. It flows on to NLI as if it were an answer. This occurred once in 42 replies of an earlier, discarded partial llama3.2 run (see §4).
+**F1 was fixed on 2026-12-31** (change log row r3-1). F2 is reproduced and still not fixed.
+
+Every measured number in this document predates the F1 fix and is left as recorded, with one exception, flagged where it appears: the F1 impact paragraph in §2.5 was a *miscount of the recorded data*, not a measurement of old behaviour, so it was corrected in place rather than annotated. `results/repro_findings.json` also predates the fix and now reports the old predicate's verdicts; all five of its cases refuse under the current code.
+- **F1 (sentinel), as shipped before 2026-12-31.** `answer.py` treated the reply as a refusal only if `text.strip() == "NOT_IN_DOCUMENTS"`. With a trailing period (`"NOT_IN_DOCUMENTS."`), lower case, or the sentinel inside a sentence, the reply is not treated as a refusal. It flows on to NLI as if it were an answer. This occurred once in 42 replies of an earlier, discarded partial llama3.2 run (see §4).
 - **F2 (table shortcut).** On a synthetic attendance table modelled on DocVQA doc 4751, `try_table_answer` answers "How many meetings has Y.C. Deveshwar attended?" with "The count of the No. of meetings attended column is 3." The true value is 2, yet the shortcut sets `supported=True, score=1.0` and skips NLI.
   - On the real corpus the shortcut fired for **0 of 189** questions, so it does not affect any number above.
 
@@ -254,9 +256,11 @@ How to read the table:
 
 **F1 has real impact.** **32** of the 435 RAG replies were a sentinel variant that was not refused: **4** on answerable questions and 28 on OOD questions. Of these, 30 were exactly `"NOT_IN_DOCUMENTS."` (with a period), 1 was `"Not_IN_DOCUMENTS."` and 1 was `"NotINDOCUMENTS"`.
 
-> Corrected 2026-12-31, when F1 was fixed. This paragraph previously read 31 and 3 answerable. Recounting from `results/generation_llama3.2_latest_T0.7.jsonl` with the lenient pattern gives 32 served as answers, split 4 / 6 / 22 across answerable, trivial-OOD and hard-OOD. The reply the original count missed was `"NotINDOCUMENTS"` -- the one variant with no separator between the words, which is also the form that a strip-and-lowercase normalisation would still miss. Its own breakdown already disagreed with its total: 30 + 1 is 31, but three distinct variants were present.
+> Corrected 2026-12-31, when F1 was fixed. This paragraph previously read 31 and 3 answerable. Recounting from `results/generation_llama3.2_latest_T0.7.jsonl` gives 32 served as answers, split 4 / 6 / 22 across answerable, trivial-OOD and hard-OOD. The reply the original count missed was `"NotINDOCUMENTS"` -- the one variant with no separator between the words, and the form a strip-and-lowercase normalisation would also miss.
+>
+> The original was arithmetically self-consistent (30 + 1 = 31 by variant, 3 + 28 = 31 by question type), so no amount of re-reading would have found it. The error came from `eval_sop/05_analyze_generation.py`, which carried its own copy of the refusal test as `"not_in_documents" in text.lower()` -- underscores only, so blind to `NotINDOCUMENTS`. That script now imports the shipped predicate from `app.generate.sentinel`, and `results/generation_llama3.2_latest_T0.7_summary.json` was regenerated on 2026-12-31; it now reports the same 32 and 4 as this paragraph. The two disagreed until then.
 - `answer.py` does not treat these replies as refusals.
-- The NLI gate then scores the single claim as *entailed*, with P = 0.748 or 0.743.
+- The NLI gate then scores the single claim as *entailed*: 30 at P = 0.748, one at 0.743, and `"NotINDOCUMENTS"` at 0.516. The last clears the 0.5 threshold by 1.6 points, so 31 of the 32 were endorsed confidently and one marginally.
 - So the reply is returned as a supported, cited answer.
 
 If the sentinel were matched leniently (post-hoc analysis only; the product is unchanged):
@@ -283,7 +287,7 @@ The table shortcut fired 0 times.
 - The NLI firewall refuses 36% [26%, 45%] of drafts containing the gold answer, vs 53% of drafts lacking it.
 
 **Not supported**
-- Any claim that the system "refuses calibratedly" or "prevents hallucinations". The gate refuses nothing at 0.25, and the NLI firewall flags most faithful claims.
+- Any claim that the system "refuses calibratedly" or "prevents hallucinations". At 0.25 the gate refuses nothing in dense, hybrid or caption-baseline mode, where the lowest observed score is 0.420; in `cross_modal` the same constant is compared against CLIP scores (0.221–0.377) and fires on 46 of 189, which is not calibration either — it is one threshold meeting two scales, and the NLI firewall flags most faithful claims.
 - "Hybrid beats BM25" or "reranking helps hybrid": the CIs include 0.
 - The README's ranking "caption_baseline is best (recall@5 0.80)": on 107 or 151 questions, hybrid+rerank is higher (e.g. R@1 +0.14 [0.05, 0.23] on the filtered set).
 - Any answer-quality claim about a frontier model. Only a 3B local model was run, at temperature 0.7.
@@ -321,7 +325,7 @@ The table shortcut fired 0 times.
 4. "In an end-to-end test with a local 3B model, retrieval raised the share of replies containing the gold answer from 0.6% (closed-book) to 38%. The NLI firewall refused 36% (95% CI 26–45%) of drafts containing the gold answer versus 53% of drafts lacking it. The system's answer/refuse decisions reached a balanced accuracy of 0.65, against 0.50 for never refusing."
 
 ## 7. Change log (this branch)
-Product code (`backend/`, `frontend/`) is **unchanged**. The README is unchanged.
+The README is unchanged. Product code was unchanged until 2026-12-31, when the F1 fix landed in `backend/` (rows r3-1 to r3-3); every measured number above was produced before it.
 
 | commit | what | why | evidence | preserved |
 |---|---|---|---|---|
@@ -342,12 +346,19 @@ Product code (`backend/`, `frontend/`) is **unchanged**. The README is unchanged
 | r2-2 | §2.1 footnote now states that the rule checks answer uniqueness, not whether the question picks out a page, and lists the over-restored items (mq-020; mq-041/mq-099; deictic mq-053/057/097/101/103/143); §4 range reworded | round-2 review item 2 | `data/ambiguity_labels.csv`, `results/retrieval_sensitivity.json` | numbers unchanged |
 | r2-3 | Never-refuse baseline strict cells filled (= firewall-off row, with the reason) and the like-for-like strict comparison stated (0.671 vs 0.578 balanced; 0.531 vs 0.582 plain) | round-2 review item 3 | `decision_metrics.firewall_off_strict` in the summary JSON | numbers unchanged |
 | r2-4 | SOP 1 and §3: "passed an LLM-applied ambiguity filter" (13/44 exclusions are rule-based); §1 corrected "10 docs" → 8 docs; "byte-identical" → "values identical"; LICENSES.md lists `04_generation.log` | round-2 review item 4 | `data/ambiguity_labels.csv` (8 rows with that question) | numbers unchanged |
+| r3-1 | **Product code.** `app/generate/sentinel.py` added and `answer.py` switched to it: the no-answer sentinel is recognised in any separator/casing anywhere in the reply, and the plain English phrase only as a whole reply | F1; `text.strip() == "NOT_IN_DOCUMENTS"` served 32 of 435 RAG replies as cited answers | §2.5, §8 item 2; 115/115 sentinel replies refuse and 0/320 others, measured against `results/generation_llama3.2_latest_T0.7.jsonl` | measured numbers above predate this |
+| r3-2 | **Product code.** 22 tests added in `backend/tests/test_answer.py` pinning both directions; `backend/tests/__init__.py` added | the suite could not collect on any machine with Anaconda, whose own `tests` package shadowed this one | 124 pass against 94 before, same 19 pre-existing environment failures | — |
+| r3-3 | `eval_sop/05_analyze_generation.py` now imports the shipped predicate instead of re-typing it as `"not_in_documents" in text.lower()`; `results/generation_llama3.2_latest_T0.7_summary.json` regenerated | that copy missed `"NotINDOCUMENTS"`, which is why 31 was published where the data says 32 | §2.5 note; the summary JSON now reports 32 and 4, agreeing with §2.5 for the first time | only the sentinel fields changed; all eight other results files byte-identical |
 
 `04_generation.py` monkeypatches `providers._OPENAI_COMPAT["openai"]` and `providers._post` **in-process only**, so a local model can be used without editing the product.
 
 ## 8. Proposed, not done (need the owner's decision)
 1. Gate threshold, `config.py` `retrieval_min_score = 0.25`: it is below every observed bge score. Consider gating on the reranker score instead, with a threshold tuned on held-out data, and calibrate per mode. CLIP scores sit on a different scale (0.22–0.38).
-2. **Sentinel, `answer.py` (F1) -- APPLIED 2026-12-31.** Done more broadly than proposed here: the reply is matched against `not[\s_]*in[\s_]*documents`, case-insensitively, anywhere in the text, because `"NotINDOCUMENTS"` and `"The answer is NOT_IN_DOCUMENTS."` both occur and neither survives strip-and-lowercase. The match fails closed, which is argued at the code. Original proposal: normalise the reply (strip, strip trailing punctuation, compare case-insensitively) before comparing to `NOT_IN_DOCUMENTS`. This needs a failing test first, which `repro_findings.py` F1 provides.
+2. **Sentinel, `answer.py` (F1) -- APPLIED 2026-12-31.** Done more broadly than proposed here. The original proposal -- normalise the reply (strip, strip trailing punctuation, compare case-insensitively) before comparing to `NOT_IN_DOCUMENTS` -- would still have served `"NotINDOCUMENTS"`, which occurs once in the recorded run and is precisely the reply the published count had missed.
+
+   What shipped instead (`app/generate/sentinel.py`) recognises two things separately: the artificial identifier, in any separator or casing and **anywhere in the reply at any length**, which is what catches a hedged refusal such as `"I could not find an answer to your question. NOT_IN_DOCUMENTS."`; and the ordinary English phrase, only when it is the *whole* reply, so that `"the 2019 records were not in documents provided"` stays an answer. Measured against the recorded run: 115 of 115 sentinel replies refuse, 0 of 320 other replies are wrongly refused.
+
+   An intermediate version of this fix bounded the match at 80 characters, having measured every real sentinel reply at 14-17. The three hedged shapes above are 81, 89 and 94 characters and were served as cited answers; the bound also did nothing about short genuine answers, which is where the overreach actually was. Both directions are now pinned by tests in `backend/tests/test_answer.py`.
 3. Table shortcut, `table_answer.py` (F2): do not map "how many …" to a column count when the question names a row entity. Alternatively, route the shortcut answer through NLI instead of hard-coding `score=1.0`.
 4. NLI gate: recalibrate the threshold, and handle the 512-token truncation by windowing evidence at the model's token limit rather than at 500 words.
 5. `run_eval.py`: report citation accuracy from the generated answer's citations, not `retrieved_pages[0]`, and add ANLS/EM.

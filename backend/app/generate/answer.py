@@ -57,6 +57,7 @@ import re
 
 from app.config import settings
 from app.generate.providers import generate
+from app.generate.sentinel import is_refusal as _is_refusal
 from app.generate.table_answer import try_table_answer
 from app.retrieve.hybrid import retrieve
 from app.schemas import AnswerRequest, AnswerResponse, Citation
@@ -65,52 +66,11 @@ from app.verify.nli import verify_claims
 
 _SNIPPET_LEN = 150
 _SUPPORTED_MODES = {"hybrid", "dense", "cross_modal", "caption_baseline"}
-_NOT_IN_DOCUMENTS = "NOT_IN_DOCUMENTS"
+from app.generate.sentinel import NOT_IN_DOCUMENTS as _NOT_IN_DOCUMENTS  # noqa: E402
 _SYSTEM_PROMPT = (
     "Answer ONLY using the provided context. If the context does not "
     f"contain the answer, reply exactly: {_NOT_IN_DOCUMENTS}."
 )
-
-#: The prompt says "reply exactly", and the model mostly does not. Across the
-#: 435 recorded replies in
-#: ``eval_sop/results/generation_llama3.2_latest_T0.7.jsonl`` only 6 matched the
-#: sentinel exactly, while 109 carried a variant: "NOT_IN_DOCUMENTS." with a
-#: trailing period (66), "NOT IN DOCUMENTS." with spaces (22), "NOT IN_DOCUMENTS."
-#: (17), and a handful of others.
-#:
-#: Comparing with ``==`` therefore served 32 refusals to the user as answers --
-#: 4 on answerable questions, 28 on out-of-corpus ones. Worse, because such a
-#: reply is one short sentence, the NLI gate scored EVERY one of those 32 as
-#: entailed (P around 0.748) and attached a page citation, so the layer whose
-#: whole job is to catch unsupported answers instead certified the model's own
-#: refusal token as a verified, cited answer.
-#:
-#: So match the token wherever it appears, in any case, with any run of spaces
-#: or underscores between the words. This fails CLOSED: a genuine answer that
-#: happened to contain the token would be refused. That direction is chosen on
-#: purpose. Refusing a good answer costs the reader a retry; serving a refusal
-#: as a cited answer is precisely the failure this gate exists to prevent, and
-#: it is invisible -- it arrives looking verified. The token is an artificial
-#: all-caps identifier that does not occur in the scanned business documents
-#: this system reads.
-_SENTINEL_RE = re.compile(r"not[\s_]*in[\s_]*documents", re.IGNORECASE)
-
-#: Matching the token anywhere would also refuse a long, substantive answer
-#: that happens to use the ordinary English phrase -- "the records were not in
-#: documents submitted in 2019" is an answer, not a refusal, and refusing it
-#: would trade one silent failure for another. So bound it by length. All 115
-#: sentinel replies in the recorded run are 14 to 17 characters; the longest is
-#: "NOT_IN_DOCUMENTS." at 17. 80 leaves generous room for a lead-in such as
-#: "The answer is NOT_IN_DOCUMENTS." (31) while still letting a real answer of
-#: any length through to the NLI gate, which is the right checker for it.
-_SENTINEL_MAX_LEN = 80
-
-
-def _is_refusal(text: str) -> bool:
-    """Whether a model reply is the no-answer sentinel, in any of its forms."""
-    stripped = text.strip()
-    return bool(_SENTINEL_RE.search(stripped)) and len(stripped) <= _SENTINEL_MAX_LEN
-
 
 def _refuse() -> AnswerResponse:
     return AnswerResponse(answer="", refused=True)
