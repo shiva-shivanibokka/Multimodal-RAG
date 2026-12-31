@@ -1,0 +1,20 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/results-come-from-runs.py"
+            ],
+            "statusMessage": "Checking the edit is not to a results file",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

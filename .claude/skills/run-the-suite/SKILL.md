@@ -1,0 +1,91 @@
+---
+name: run-the-suite
+description: Run the backend tests, the frontend tests, or a stage of the eval, with the environment flags this repo needs and the list of failures that are already there. Use before trusting any test result, and whenever a run fails in a way that looks unrelated to the change.
+---
+
+# Run the suite
+
+## Backend
+
+```bash
+cd backend && TRANSFORMERS_NO_TF=1 python -m pytest -q
+```
+
+**`TRANSFORMERS_NO_TF=1` is not optional.** Without it, `transformers` imports
+TensorFlow on the way to `sentence_transformers`, which dies on a
+binary-incompatible numpy:
+
+```
+ValueError: numpy.dtype size changed, may indicate binary incompatibility.
+```
+
+The traceback is forty lines deep and names h5py, keras and feature_column. It
+looks like a broken repo. It is a broken environment, and the flag steps around
+it.
+
+If collection fails with `No module named 'tests.fixtures'`, check that
+`backend/tests/__init__.py` exists. Anaconda ships its own `tests` package in
+site-packages, and without that file it shadows this one.
+
+## Get the baseline before you blame your diff
+
+Measured 2026-12-31 on a stock Anaconda environment:
+
+| | |
+|---|---|
+| pass | 116 |
+| fail | 19 |
+| cannot collect | `test_run_eval.py`, `test_startup_warm.py`, `test_tables.py` (need `img2table`) |
+
+The 19 need poppler, the OCR stack, or downloaded CLIP weights. They fail
+identically with and without your change. Twice now a failure read as "I broke
+it" and was the environment, so run the baseline:
+
+```bash
+git stash && cd backend && TRANSFORMERS_NO_TF=1 python -m pytest -q; cd .. ; git stash pop
+```
+
+Use `;` before the restore, not `&&` — with `&&`, a failing test run leaves
+your work stashed.
+
+To skip the three uncollectable modules:
+
+```bash
+cd backend && TRANSFORMERS_NO_TF=1 python -m pytest -q \
+  --ignore=tests/test_run_eval.py \
+  --ignore=tests/test_startup_warm.py \
+  --ignore=tests/test_tables.py
+```
+
+## Frontend
+
+```bash
+cd frontend && npm test     # node --test lib/**/*.test.mts
+```
+
+## The eval
+
+Numbered, run in order: `00_ingest` → `01_build_gold` → `02_retrieval` →
+`03_refusal` → `04_generation` → `05_analyze_generation` → `06_nli_ragtruth` →
+`07_plot` → `08_sensitivity`. `common.py` is shared; output lands in
+`eval_sop/results/`.
+
+**`04_generation.py` and `06_nli_ragtruth.py` call a model and cost time or
+money.** Do not run them to check an unrelated edit. `02`, `03`, `07` and `08`
+read committed results and are free.
+
+Results files are written by these scripts and never by hand; a hook blocks
+editing them.
+
+## Proving a test can fail
+
+A test added with a fix is not evidence until you have seen it fail. Revert the
+fix, run it, watch it fail, restore, run it again:
+
+```bash
+cp the_file.py /tmp/keep.py && git checkout -- the_file.py
+cd backend && TRANSFORMERS_NO_TF=1 python -m pytest tests/test_x.py -q
+cd .. ; cp /tmp/keep.py the_file.py ; cmp -s /tmp/keep.py the_file.py && echo restored
+```
+
+`;` before the restore, and `cmp -s` after it. Then `git status --porcelain`.
