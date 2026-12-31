@@ -23,7 +23,8 @@ Figure/page images to the VLM (Task 3.4, extended to whole pages by Task
 5.2b): any retrieved chunk with ``kind == "figure"`` or ``kind == "page"``
 has no passage text (see store.py), so its whole page image is looked up
 from the session's stored pages (same ``pages_by_index`` keying used in
-store.py), base64-encoded, and passed via ``generate(..., images=[...])``
+store.py), base64-encoded by ``context_budget.assemble`` and passed via
+``generate_with_usage(..., images=[...])``
 so the VLM actually sees it. Text/table chunks are concatenated into the
 context string as before. A single result set can contain any mix of kinds.
 
@@ -52,17 +53,20 @@ lend their (bogus) provenance to the response. When ``req.verified`` is
 False, NLI never runs (it's slow on CPU) and behavior is unchanged from
 Task 3.4: claims=[], citations come from the retrieved chunks.
 """
-import base64
+import logging
 import re
 
 from app.config import settings
-from app.generate.providers import generate
+from app.generate.context_budget import assemble, spend_line
+from app.generate.providers import generate_with_usage
 from app.generate.sentinel import is_refusal as _is_refusal
 from app.generate.table_answer import try_table_answer
 from app.retrieve.hybrid import retrieve
 from app.schemas import AnswerRequest, AnswerResponse, Citation
 from app.session import get_index, get_session
 from app.verify.nli import verify_claims
+
+logger = logging.getLogger(__name__)
 
 _SNIPPET_LEN = 150
 _SUPPORTED_MODES = {"hybrid", "dense", "cross_modal", "caption_baseline"}
@@ -139,32 +143,31 @@ def answer_question(req: AnswerRequest) -> AnswerResponse:
     session = get_session(req.session_id)
     pages_by_index = {p["index"]: p for p in (session["pages"] if session else [])}
 
-    context_lines = []
-    images = []
-    citations = []
-    for r in results:
-        chunk = r["chunk"]
-        if chunk.get("kind") in ("figure", "page"):
-            page = pages_by_index.get(chunk["page"])
-            if page is not None:
-                images.append(base64.b64encode(page["image_png"]).decode("ascii"))
-            snippet = chunk.get("caption_text") or f"[{chunk.get('kind')}]"
-            citations.append(
-                Citation(page=chunk["page"], bbox=chunk["bbox"], snippet=snippet[:_SNIPPET_LEN])
-            )
-        else:
-            context_lines.append(f"[page {chunk['page']}] {chunk['text']}")
-            citations.append(
-                Citation(page=chunk["page"], bbox=chunk["bbox"], snippet=chunk["text"][:_SNIPPET_LEN])
-            )
+    # Assembly lives in context_budget so it can be tested, and so the cost of
+    # one answer is a number rather than an impression. The loop this replaced
+    # appended an image per CHUNK, so two figures on one page sent that page's
+    # image twice -- measured on the shipped code: 3 chunks over 2 pages gave 2
+    # images, 1 distinct.
+    assembled = assemble(results, pages_by_index, _SNIPPET_LEN)
+    citations = [
+        Citation(page=page, bbox=bbox, snippet=snippet)
+        for page, bbox, snippet in assembled.citation_parts
+    ]
 
-    context = "\n".join(context_lines)
+    context = "\n".join(assembled.context_lines)
     user = f"Context:\n{context}\n\nQuestion: {req.question}"
     messages = [
         {"role": "system", "content": _SYSTEM_PROMPT},
         {"role": "user", "content": user},
     ]
-    text = generate(req.provider, req.model, req.api_key, messages, images=images)
+    text, usage = generate_with_usage(
+        req.provider, req.model, req.api_key, messages, images=assembled.images
+    )
+    # What it cost, estimate and provider truth side by side. Logged rather
+    # than returned: the response schema is the frontend's contract and this
+    # is an operator's number.
+    logger.info("answer_spend session=%s %s", req.session_id,
+                spend_line(assembled.cost, usage))
 
     if _is_refusal(text):
         return _refuse()

@@ -1,8 +1,9 @@
 # backend/tests/test_answer.py
 """Task 2.4: retrieval wired into /answer, grounding-gated refusal + citations.
 
-No network calls: ``app.generate.answer.generate`` (the name imported into
-the answer module) is always monkeypatched with a mock, so a live provider
+No network calls: ``app.generate.answer.generate_with_usage`` (the name
+imported into the answer module) is always monkeypatched with a mock returning
+``(text, usage)``, so a live provider
 API is never hit.
 """
 from unittest.mock import MagicMock
@@ -77,8 +78,8 @@ def test_grounded_answer_has_citations_and_uses_retrieved_context(monkeypatch):
     # below).
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
 
-    mock_generate = MagicMock(return_value="The answer is X.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("The answer is X.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "What was the total revenue in Q3?", verified=False))
 
@@ -95,8 +96,8 @@ def test_grounded_answer_has_citations_and_uses_retrieved_context(monkeypatch):
 
 
 def test_refusal_when_no_session(monkeypatch):
-    mock_generate = MagicMock(return_value="should not be called")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("should not be called", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(None, "What was the total revenue in Q3?"))
 
@@ -112,8 +113,8 @@ def test_refusal_on_low_grounding(monkeypatch):
     # deterministic (no dropout at inference) -- not flaky.
     session_id = create_session(pages=[], chunks=[HR_CHUNK, SAFETY_CHUNK])
 
-    mock_generate = MagicMock(return_value="should not be called")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("should not be called", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(
         _req(session_id, "What type of paint did Vincent van Gogh use for Starry Night?")
@@ -127,8 +128,8 @@ def test_refusal_on_low_grounding(monkeypatch):
 def test_refusal_when_model_says_not_in_documents(monkeypatch):
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
 
-    mock_generate = MagicMock(return_value="NOT_IN_DOCUMENTS")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("NOT_IN_DOCUMENTS", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "What was the total revenue in Q3?"))
 
@@ -180,7 +181,7 @@ def test_every_sentinel_variant_is_a_refusal(monkeypatch, reply):
     """A refusal the model punctuated or padded differently is still a refusal."""
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
     monkeypatch.setattr(
-        "app.generate.answer.generate", MagicMock(return_value=reply)
+        "app.generate.answer.generate_with_usage", MagicMock(return_value=(reply, None))
     )
 
     resp = answer_question(_req(session_id, "What was the total revenue in Q3?"))
@@ -201,7 +202,7 @@ def test_a_sentinel_variant_is_never_returned_as_a_supported_claim(
     """
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
     monkeypatch.setattr(
-        "app.generate.answer.generate", MagicMock(return_value=reply)
+        "app.generate.answer.generate_with_usage", MagicMock(return_value=(reply, None))
     )
 
     resp = answer_question(
@@ -233,7 +234,7 @@ def test_a_real_answer_is_not_caught_by_the_sentinel_match(monkeypatch, reply):
     """
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
     monkeypatch.setattr(
-        "app.generate.answer.generate", MagicMock(return_value=reply)
+        "app.generate.answer.generate_with_usage", MagicMock(return_value=(reply, None))
     )
 
     resp = answer_question(
@@ -253,7 +254,7 @@ def test_the_whole_reply_in_plain_english_is_still_a_refusal(monkeypatch):
     """
     session_id = create_session(pages=[], chunks=[REVENUE_CHUNK, HR_CHUNK])
     monkeypatch.setattr(
-        "app.generate.answer.generate", MagicMock(return_value="Not in documents")
+        "app.generate.answer.generate_with_usage", MagicMock(return_value=("Not in documents", None))
     )
 
     resp = answer_question(_req(session_id, "What was the total revenue in Q3?"))
@@ -275,8 +276,8 @@ def test_cross_modal_mode_passes_page_image_and_returns_page_citation(monkeypatc
     pages = [{"index": 0, "image_png": make_solid_image("red"), "width": 224, "height": 224}]
     session_id = create_session(pages=pages, chunks=[])
 
-    mock_generate = MagicMock(return_value="It is red.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("It is red.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     # verified=False: this test is about mode routing/citations, not the
     # NLI firewall (see Task 4.2 tests below for that).
@@ -311,8 +312,8 @@ def test_caption_baseline_mode_routes_to_ocr_captioned_page(monkeypatch):
     ]
     session_id = create_session(pages=pages, chunks=[])
 
-    mock_generate = MagicMock(return_value="The invoice total is $100.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("The invoice total is $100.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     # verified=False: this test is about mode routing/citations, not the
     # NLI firewall (see Task 4.2 tests below for that).
@@ -349,8 +350,8 @@ NLI_EVIDENCE_CHUNK = {
 def test_verified_grounded_answer_has_supported_claims_and_citations(monkeypatch):
     session_id = create_session(pages=[], chunks=[NLI_EVIDENCE_CHUNK, HR_CHUNK])
 
-    mock_generate = MagicMock(return_value="Revenue was 4 million dollars.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("Revenue was 4 million dollars.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "What was the revenue?"))
 
@@ -368,8 +369,8 @@ def test_verified_hallucinated_answer_is_refused(monkeypatch):
     # states -- this is the faithfulness firewall catching a hallucination.
     session_id = create_session(pages=[], chunks=[NLI_EVIDENCE_CHUNK, HR_CHUNK])
 
-    mock_generate = MagicMock(return_value="The CEO resigned in March.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("The CEO resigned in March.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "What was the revenue?"))
 
@@ -385,8 +386,8 @@ def test_verified_hallucinated_answer_is_refused(monkeypatch):
 def test_verified_false_skips_nli_even_for_hallucinated_answer(monkeypatch):
     session_id = create_session(pages=[], chunks=[NLI_EVIDENCE_CHUNK, HR_CHUNK])
 
-    mock_generate = MagicMock(return_value="The CEO resigned in March.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("The CEO resigned in March.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "What was the revenue?", verified=False))
 
@@ -401,8 +402,8 @@ def test_cross_modal_refuses_when_gate_score_too_low(monkeypatch):
     pages = [{"index": 0, "image_png": make_solid_image("red"), "width": 224, "height": 224}]
     session_id = create_session(pages=pages, chunks=[])
 
-    mock_generate = MagicMock(return_value="should not be called")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("should not be called", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(
         _req(session_id, "quantum entanglement in superconducting circuits", retrieval_mode="cross_modal")
@@ -435,8 +436,8 @@ def test_table_aggregate_question_bypasses_llm(monkeypatch):
     # (and therefore NLI) never invoked.
     session_id = create_session(pages=[], chunks=[TABLE_CHUNK])
 
-    mock_generate = MagicMock(return_value="should not be called")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("should not be called", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     class _FakeIndex:
         def dense(self, query, k):
@@ -492,8 +493,8 @@ def test_hybrid_grounding_gate_falls_back_to_normalized_bm25_when_dense_is_weak(
         "app.generate.answer.retrieve",
         lambda index, query, mode, k, use_rerank: [{"chunk": keyword_chunk, "score": 1.0}],
     )
-    mock_generate = MagicMock(return_value="Part number XJ-4471Z is in stock.")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("Part number XJ-4471Z is in stock.", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "XJ-4471Z", verified=False))
 
@@ -520,8 +521,8 @@ def test_hybrid_grounding_gate_still_refuses_when_both_signals_are_weak(monkeypa
 
     session_id = create_session(pages=[], chunks=[keyword_chunk])
     monkeypatch.setattr("app.generate.answer.get_index", lambda session_id: _FakeIndex())
-    mock_generate = MagicMock(return_value="should not be called")
-    monkeypatch.setattr("app.generate.answer.generate", mock_generate)
+    mock_generate = MagicMock(return_value=("should not be called", None))
+    monkeypatch.setattr("app.generate.answer.generate_with_usage", mock_generate)
 
     resp = answer_question(_req(session_id, "irrelevant query"))
 

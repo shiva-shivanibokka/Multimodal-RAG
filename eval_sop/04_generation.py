@@ -49,14 +49,24 @@ def _local_post(url, headers, payload, timeout):
 providers._post = _local_post
 providers._OPENAI_COMPAT["openai"] = OLLAMA
 
-_orig_generate = answer_mod.generate
+# answer_question calls generate_with_usage, not generate: it needs the text
+# AND what the provider says the call cost. Patching the old name here raised
+# AttributeError at import, and nothing caught it -- tests/test_run_eval.py is
+# one of the three modules that cannot be collected without img2table.
+_orig_generate = answer_mod.generate_with_usage
 _orig_table = answer_mod.try_table_answer
 
 
 def _gen(*a, **k):
     _STATE["gen_calls"] += 1
     out = _orig_generate(*a, **k)
-    _STATE["raw"] = out
+    # out is (text, usage). `raw` is compared with .strip() downstream, so it
+    # must stay the text. The usage half is deliberately NOT stored here:
+    # _STATE["usage"] is a LIST that _local_post already appends every
+    # response's usage to, and assigning to it would replace that list with a
+    # single dict and silently lose the per-request record this stage reports.
+    text, _usage = out
+    _STATE["raw"] = text
     return out
 
 
@@ -66,7 +76,7 @@ def _table(q, results):
     return out
 
 
-answer_mod.generate = _gen
+answer_mod.generate_with_usage = _gen
 answer_mod.try_table_answer = _table
 
 CLOSED_BOOK_SYS = "Answer the question as briefly as possible."
