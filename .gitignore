@@ -41,3 +41,8 @@ frontend/.vercel/
 .DS_Store
 Thumbs.db
 .vercel
+
+# The PreCompact hook appends one line per invocation here, so that after a
+# real compaction there is a record of whether it fired and with what path.
+# Evidence, not source.
+.claude/hooks/last-fired.log

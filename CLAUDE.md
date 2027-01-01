@@ -210,6 +210,27 @@ re-derived or copied.
 It deliberately does not restate the layout or the refusal contract — CLAUDE.md
 is read from disk again afterwards. It never blocks.
 
+**Whether it fires at all is now recorded rather than assumed.** `settings.json`
+invokes it with `${CLAUDE_PROJECT_DIR}` inside `args`. If that placeholder
+arrived unexpanded the path would not exist, python would exit 2, and a
+PreCompact failure is not surfaced — the compaction would proceed with no
+guidance and every document describing this hook would still describe a working
+one. The documentation says placeholders are substituted into each `args`
+element and gives an example using exactly this one, which is strong, and is
+still reading rather than watching.
+
+So the hook appends one line to `.claude/hooks/last-fired.log` (gitignored) on
+every invocation: argv, the working directory, whether `argv[0]` exists, and
+whether it still holds a literal `${`. Nothing here can force a compaction, so
+the only honest instrument is a record left by the real event. **After the next
+compaction, read that file.** An expanded path there is the measurement; an
+empty or missing file means the hook never ran. The five sibling repositories
+use the same `args` shape, so one line settles it for all of them.
+
+Writing the log never blocks the guidance — driven on five malformed payloads
+(`{}`, `null`, an array, non-JSON, and a non-string `custom_instructions`), all
+five exit 0 and all five leave a trace.
+
 ## Working with the harness itself
 
 `docs/working-with-ai-tools.md` records the five false claims an adversarial

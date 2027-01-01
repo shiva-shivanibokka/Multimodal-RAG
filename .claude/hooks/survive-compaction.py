@@ -13,6 +13,21 @@ transcript-only the guidance below is inert rather than wrong. Said out loud
 because an unverified premise stated confidently is this repository's recurring
 defect, and a hook is the last place that should repeat it.
 
+What CAN now be verified, and was the larger worry: that the hook is reached at
+all. `.claude/settings.json` invokes it with `${CLAUDE_PROJECT_DIR}` inside
+`args`, and a placeholder that arrives unexpanded gives a path that does not
+exist, which fails silently -- the compaction proceeds without guidance and
+nothing says so. The documentation says placeholders are substituted into each
+`args` element and shows an example using exactly this one; that is strong, and
+it is still reading rather than watching. So `_leave_a_trace` appends one line
+to `.claude/hooks/last-fired.log` on every invocation, recording argv, the
+working directory and whether argv[0] still contains a literal `${`. After the
+next real compaction, read that file: a line with an expanded path is the
+measurement, and an empty or missing file means the hook never ran.
+
+Writing the log never blocks the guidance -- the trace is a nicety and the
+stdout is the job, so a failure to write is swallowed.
+
 What it deliberately does NOT restate: the layout, the retrieval modes, the
 gate thresholds, the refusal contract. All of that is in CLAUDE.md, which is
 read from disk again after compaction. Repeating it here would buy nothing and
@@ -51,7 +66,10 @@ that does not proceed.
 
 from __future__ import annotations
 
+import datetime
 import json
+import os
+import pathlib
 import sys
 
 #: Keep well inside any plausible cap; the text below is ~1.5 KB.
@@ -115,6 +133,8 @@ def main() -> int:
     if not isinstance(payload, dict):
         payload = {}
 
+    _leave_a_trace()
+
     out = GUIDANCE
     custom = payload.get("custom_instructions")
     if custom is not None and not isinstance(custom, str):
@@ -132,6 +152,40 @@ def main() -> int:
         encoded = encoded[:STDOUT_CAP].decode("utf-8", "ignore").encode("utf-8")
     sys.stdout.buffer.write(encoded)
     return 0
+
+
+def _leave_a_trace() -> None:
+    """Append one line recording that this hook ran, and with what path.
+
+    The question it settles is narrow and was the only one that mattered: does
+    `${CLAUDE_PROJECT_DIR}` inside `args` reach this process expanded? An
+    unexpanded placeholder is a path that does not exist, python exits 2, and a
+    PreCompact failure is not surfaced -- so the hook would be inert and every
+    document describing it would still be describing a working hook.
+
+    Deliberately not a test: nothing in this repository can force a compaction,
+    so the only honest instrument is a record left by the real event. Read
+    `.claude/hooks/last-fired.log` after the next one.
+
+    Never raises. The guidance is the job.
+    """
+    try:
+        log = pathlib.Path(__file__).resolve().parent / "last-fired.log"
+        unexpanded = "${" in (sys.argv[0] or "")
+        line = json.dumps(
+            {
+                "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "argv": sys.argv,
+                "cwd": os.getcwd(),
+                "argv0_exists": os.path.exists(sys.argv[0]) if sys.argv else False,
+                "argv0_holds_a_literal_placeholder": unexpanded,
+                "project_dir_env": os.environ.get("CLAUDE_PROJECT_DIR"),
+            }
+        )
+        with log.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:  # noqa: BLE001 - see the docstring
+        pass
 
 
 if __name__ == "__main__":
