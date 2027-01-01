@@ -98,7 +98,7 @@ environment fix, set one variable at a time.
 (Those two figures read "35 tests" and "none" until they were re-run. 35 was
 true of one module rather than the suite; "none" was not true at all. A wrong
 number in the paragraph about recording numbers wrongly. And then **163** stood
-here for a while, which was true when it was written and was 17 tests stale by
+here for a while, which was true when it was written and was 20 tests stale by
 the time a review measured it — the third wrong number in the paragraph about
 wrong numbers. `tests/test_documented_counts.py` now collects the suite and
 fails if this figure drifts again, because three corrections by hand is enough
