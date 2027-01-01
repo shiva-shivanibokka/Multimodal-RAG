@@ -385,3 +385,33 @@ def test_images_dropped_counts_pages_not_chunks():
     )
     assert out.cost.images_sent == 3
     assert out.cost.images_dropped == 1, "page 4 is one dropped page, not three"
+
+
+def test_every_counter_reaches_as_dict():
+    """A counter that nothing reads is a measurement thrown away.
+
+    `image_pixels` was accumulated on every image and read by nothing -- not
+    `as_dict`, not `spend_line`, not a test, not the API. It is gone; this
+    catches the next one while it is still cheap, by comparing the dataclass's
+    own int fields against the keys `as_dict` emits rather than against a list
+    written by hand.
+
+    `image_dimensions` is exempt and named here: it is a list, and it IS read,
+    by `estimated_image_tokens`, which sums per image because ceil() applies
+    per image.
+    """
+    import dataclasses
+
+    exported = set(ContextCost().as_dict())
+    counters = {
+        f.name
+        for f in dataclasses.fields(ContextCost)
+        if f.type in ("int", int)
+    }
+    assert counters, "no int fields found; did ContextCost stop being a dataclass?"
+    orphans = sorted(counters - exported)
+    assert not orphans, (
+        f"{orphans} are counted and never exported. Either put them in "
+        "as_dict() or delete them -- a number accumulated and discarded reads "
+        "as available to the next person who needs one."
+    )

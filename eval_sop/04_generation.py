@@ -25,6 +25,7 @@ install_rerank_cache()
 
 import app.generate.answer as answer_mod
 import app.generate.providers as providers
+from app.generate.sentinel import is_refusal as _is_refusal
 from app.schemas import AnswerRequest
 
 # Ollama OpenAI-compatible endpoint; overridable with --ollama-url (must be localhost).
@@ -136,7 +137,12 @@ def main():
                 path = "table_shortcut"
             elif _STATE["gen_calls"] == 0:
                 path = "gate_refusal"
-            elif _STATE["raw"] is not None and _STATE["raw"].strip() == "NOT_IN_DOCUMENTS":
+            # `is_refusal`, not a retyped equality test. This line carried
+            # `== "NOT_IN_DOCUMENTS"` -- the rule answer.py dropped -- so a
+            # reply of "NOT_IN_DOCUMENTS." was classified as `answered` here
+            # while the product treated it as a refusal. The eval disagreed
+            # with the thing it was evaluating.
+            elif _STATE["raw"] is not None and _is_refusal(_STATE["raw"]):
                 path = "llm_not_in_documents"
             elif resp.refused:
                 path = "nli_firewall_refusal"

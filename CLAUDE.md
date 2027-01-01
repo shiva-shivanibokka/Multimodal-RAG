@@ -90,14 +90,19 @@ The variable is `USE_TF`, which is what `transformers` actually reads. This
 file said `TRANSFORMERS_NO_TF=1` until 2026-12-31, which does nothing at all:
 it was written down after a run that set both, without checking which one had
 done the work. Isolated afterwards, with the three `--ignore`s held constant:
-`USE_TF=0` collects **163 tests with no errors in 16s**;
+`USE_TF=0` collects **183 tests with no errors in 9s**;
 `TRANSFORMERS_NO_TF=1` collects **85 with 9 errors in 110s** — the 110 seconds
 being TensorFlow loading, which is the whole point. If you are documenting an
 environment fix, set one variable at a time.
 
 (Those two figures read "35 tests" and "none" until they were re-run. 35 was
 true of one module rather than the suite; "none" was not true at all. A wrong
-number in the paragraph about recording numbers wrongly.)
+number in the paragraph about recording numbers wrongly. And then **163** stood
+here for a while, which was true when it was written and was 17 tests stale by
+the time a review measured it — the third wrong number in the paragraph about
+wrong numbers. `tests/test_documented_counts.py` now collects the suite and
+fails if this figure drifts again, because three corrections by hand is enough
+evidence that a figure nothing checks does not stay right.)
 
 **The three `--ignore` flags are also not optional.** Those modules fail at
 *collection*, and pytest aborts the whole session on a collection error rather

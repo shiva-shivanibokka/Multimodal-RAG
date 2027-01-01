@@ -120,7 +120,6 @@ class ContextCost:
     #: rejects, and which would otherwise occupy a cap slot and be reported as
     #: a page that was sent.
     pages_without_image: int = 0
-    image_pixels: int = 0
 
     @property
     def estimated_text_tokens(self) -> int:
@@ -153,6 +152,16 @@ class ContextCost:
             "estimated_text_tokens": self.estimated_text_tokens,
             "estimated_image_tokens": self.estimated_image_tokens,
         }
+
+    #: `image_pixels` used to live here: a running total of width*height,
+    #: accumulated on every image and read by nothing -- not this dict, not
+    #: `spend_line`, not a test, not the API. Its only plausible use is
+    #: dividing it by 750 or ceil-ing it to get visual tokens, which is exactly
+    #: the calculation `estimated_image_tokens` exists to avoid: ceil() applies
+    #: per image, so a total gives a different and smaller number. A field
+    #: whose only use would be wrong is worse than no field, because the next
+    #: person finds it and uses it. Removed rather than commented.
+    #: `test_every_counter_reaches_as_dict` catches the next one on arrival.
 
 
 @dataclass
@@ -257,7 +266,6 @@ def assemble(
             size = _png_size(png)
             if size is not None:
                 out.cost.image_dimensions.append(size)
-                out.cost.image_pixels += size[0] * size[1]
         else:
             text = chunk.get("text")
             if not isinstance(text, str) or not text:

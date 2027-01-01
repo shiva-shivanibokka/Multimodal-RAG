@@ -37,7 +37,7 @@ latter until 2026-12-31. `transformers` never reads it, so the documented
 command hit the exact traceback this section promises to prevent. It was
 written down after a run that set both variables, without isolating which one
 mattered. Measured afterwards, three `--ignore`s held constant: `USE_TF=0`
-collects **163 tests, 0 errors, 16s**; `TRANSFORMERS_NO_TF=1` collects **85
+collects **183 tests, 0 errors, 9s**; `TRANSFORMERS_NO_TF=1` collects **85
 tests, 9 errors, 110s** (TensorFlow loading). Those numbers themselves read
 "35" and "none" until they were re-run against the suite rather than one
 module. When you record an environment fix,

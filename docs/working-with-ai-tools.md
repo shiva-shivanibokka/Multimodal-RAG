@@ -43,7 +43,7 @@ Collection, with the three `--ignore` flags held constant, from `backend/`:
 
 | | collected | errors |
 |---|---|---|
-| `USE_TF=0` | **163** | 0 |
+| `USE_TF=0` | **183** | 0 |
 | `TRANSFORMERS_NO_TF=1` | 85 | **9** |
 
 All nine errors are `ValueError: numpy.dtype size changed, may indicate binary

@@ -75,11 +75,17 @@ against *trivially* off-topic questions — the gate's one real success — is i
   extraction, layout-aware chunking — and answers questions with pixel-level
   citations.
 - The hard problem solved: making an LLM's answer *trustworthy* rather than
-  just plausible — a post-hoc NLI faithfulness gate verifies every generated
+  just plausible — a post-hoc NLI faithfulness gate verifies every **generated**
   claim against retrieved evidence and forces a refusal when nothing is
   actually grounded, and numeric table questions bypass the LLM entirely in
   favor of exact pandas arithmetic. **How well that gate actually works is
-  measured, and the answer is unflattering — see the next section.**
+  measured, and the answer is unflattering — see the next section.** Note that
+  those two sentences describe two different paths, and the second one skips the
+  first: a table answer is not generated, so the gate never sees it, and
+  `table_answer.py:149` marks its claim `supported=True, score=1.0` by
+  construction. This bullet put the gate and the shortcut side by side and read
+  as though the gate covered both. It does not, and the shortcut is the path
+  with a known wrong answer (`RESULTS.md` §2.4, F2).
 - Impact, as re-measured in [`RESULTS.md`](RESULTS.md) on 151 DocVQA-derived
   questions over a 40-page corpus: the production hybrid+rerank retrieval gets
   **R@1 0.623 [0.543, 0.702] on all 151 questions**, or **0.832 [0.757, 0.897]
